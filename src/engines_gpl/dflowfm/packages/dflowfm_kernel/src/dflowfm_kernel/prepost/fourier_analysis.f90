@@ -2153,6 +2153,14 @@ contains
       case ('c', 'C')
          ! combined maximum or minimum
          call replace_dummy(fousmbs)
+         if (gdfourier%foutyp(ifou) == 'c' .and. gdfourier%founamc(ifou) == 'hw') then
+            ! faces that never saw waves keep the value of the first update: no peak, so no value
+            do n = 1, nmaxus
+               if (fousmas(n) <= 0.0_sp) then
+                  fousmbs(n) = real(dmiss, sp)
+               end if
+            end do
+         end if
          if (gdfourier%founam(ifou) == 'fb' .or. gdfourier%founam(ifou) == 'wdog' .or. gdfourier%founam(ifou) == 'vog') then
             if (idvar(1, fouvar) > 0 .and. nmaxus > 0) then
                ierror = nf90_put_var(fileids%ncid, idvar(1, fouvar), fousmas, start=[1, fileids%id_tsp%idx_curtime])

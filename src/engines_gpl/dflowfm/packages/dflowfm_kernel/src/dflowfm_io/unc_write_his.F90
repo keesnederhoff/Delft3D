@@ -42,7 +42,7 @@ module m_unc_write_his
    integer :: id_timedim, id_num_timesteps, id_comp_time, &
               id_laydim, id_laydimw, id_sedtotdim, id_sedsusdim, id_frac_name, &
               id_statdim, id_strlendim, id_crsdim, &
-              id_statx, id_staty, id_stat_id, id_statname, id_time, id_timestep, &
+              id_statx, id_staty, id_stat_id, id_statname, id_time, id_timestep, id_froudehits, id_wavforcehits, &
               id_statlon, id_statlat, id_crs_id, id_varb, id_nlyrdim, &
               id_zcs, id_zws, id_zwu, id_checkmon, &
               id_pumpdim, id_pump_id, &
@@ -132,6 +132,7 @@ contains
       use m_ug_nc_attribute, only: ug_nc_attribute
       use unstruc_channel_flow, only: network
       use m_dambreak_breach, only: n_db_links, n_db_signals
+      use m_flow_limiters, only: numlimfroude, numlimwavforce, froude_hits_his, wavforce_hits_his
 
       implicit none
 
@@ -292,6 +293,12 @@ contains
 
          ! Size of latest timestep
          ierr = unc_def_var_nonspatial(ihisfile, id_timestep, nf90_double, [id_timedim], 'timestep', '', 'latest computational timestep size in each output interval', 's')
+         if (allocated(numlimfroude)) then
+            ierr = unc_def_var_nonspatial(ihisfile, id_froudehits, nf90_double, [id_timedim], 'froude_limiter_hits', '', 'number of (flow link, timestep) events with the Froude velocity limiter active in each output interval, whole domain', '1')
+         end if
+         if (allocated(numlimwavforce)) then
+            ierr = unc_def_var_nonspatial(ihisfile, id_wavforcehits, nf90_double, [id_timedim], 'waveforce_cap_hits', '', 'number of (flow link, call) events with the wave force capped in each output interval, whole domain', '1')
+         end if
          !
          ! Observation stations
          !
@@ -774,6 +781,12 @@ contains
       call check_netcdf_error(nf90_put_var(ihisfile, id_timebds, [time_his_prev, time_his], [1, it_his]))
       time_his_prev = time_his
       call check_netcdf_error(nf90_put_var(ihisfile, id_timestep, dts, [it_his]))
+      if (allocated(numlimfroude)) then
+         call check_netcdf_error(nf90_put_var(ihisfile, id_froudehits, froude_hits_his, [it_his]))
+      end if
+      if (allocated(numlimwavforce)) then
+         call check_netcdf_error(nf90_put_var(ihisfile, id_wavforcehits, wavforce_hits_his, [it_his]))
+      end if
       if (timon) then
          call timstop(handle_extra(64))
       end if

@@ -170,6 +170,8 @@ module m_unstruc_netcdf_data
       integer :: id_time = -1 !< Variable ID for
       integer :: id_timestep = -1 !< Variable ID for
       integer :: id_numlimdt(MAX_ID_VAR) = -1 !< Variable ID for
+      integer :: id_numlimfroude(MAX_ID_VAR) = -1 !< Variable ID for nr of times the Froude limiter was active
+      integer :: id_numlimwavforce(MAX_ID_VAR) = -1 !< Variable ID for nr of times the wave force was capped
       integer :: id_s1(MAX_ID_VAR) = -1 !< Variable ID for water level (on 1D, 2D, 3D grid parts resp.)
       integer :: id_evap(MAX_ID_VAR) = -1 !< Variable ID for prescribed evaporation
       integer :: id_potevap(MAX_ID_VAR) = -1 !< Variable ID for potential evaporation

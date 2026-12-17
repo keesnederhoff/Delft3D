@@ -3761,6 +3761,7 @@ contains
 !> Writes map/flow data to an already opened netCDF dataset. NEW version according to UGRID conventions + much cleanup.
 !! The netnode and -links have been written already.
    subroutine unc_write_map_filepointer_ugrid(mapids, tim, jabndnd) ! wrimap
+      use m_flow_limiters, only: numlimfroude, numlimwavforce
       use precision, only: dp
       use m_flow
       use m_flowtimes
@@ -3951,6 +3952,12 @@ contains
 
          if (map_write_settings%numlimdt > 0) then
             ierr = unc_def_var_map(mapids%ncid, mapids%id_tsp, mapids%id_numlimdt, nc_precision, UNC_LOC_S, 'Numlimdt', '', 'Number of times flow element was Courant limiting', '1', cell_method='point', jabndnd=jabndnd_)
+         end if
+         if (allocated(numlimfroude)) then
+            ierr = unc_def_var_map(mapids%ncid, mapids%id_tsp, mapids%id_numlimfroude, nc_precision, UNC_LOC_S, 'Numlimfroude', '', 'Number of (link, timestep) events on the links of this flow element with the Froude velocity limiter active', '1', cell_method='point', jabndnd=jabndnd_)
+         end if
+         if (allocated(numlimwavforce)) then
+            ierr = unc_def_var_map(mapids%ncid, mapids%id_tsp, mapids%id_numlimwavforce, nc_precision, UNC_LOC_S, 'Numlimwavforce', '', 'Number of (link, call) events on the links of this flow element with the wave force capped', '1', cell_method='point', jabndnd=jabndnd_)
          end if
 
          ! Time dependent grid layers
@@ -5152,6 +5159,18 @@ contains
          call realloc(numlimdtdbl, ndxndxi, keepExisting=.false.)
          numlimdtdbl = real(numlimdt, kind=dp) ! To prevent stack overflow. TODO: remove once integer version is available.
          ierr = unc_put_var_map(mapids%ncid, mapids%id_tsp, mapids%id_numlimdt, UNC_LOC_S, numlimdtdbl, jabndnd=jabndnd_)
+         deallocate (numlimdtdbl)
+      end if
+      if (allocated(numlimfroude)) then
+         call realloc(numlimdtdbl, ndxndxi, keepExisting=.false.)
+         numlimdtdbl = real(numlimfroude(1:ndxndxi), kind=dp)
+         ierr = unc_put_var_map(mapids%ncid, mapids%id_tsp, mapids%id_numlimfroude, UNC_LOC_S, numlimdtdbl, jabndnd=jabndnd_)
+         deallocate (numlimdtdbl)
+      end if
+      if (allocated(numlimwavforce)) then
+         call realloc(numlimdtdbl, ndxndxi, keepExisting=.false.)
+         numlimdtdbl = real(numlimwavforce(1:ndxndxi), kind=dp)
+         ierr = unc_put_var_map(mapids%ncid, mapids%id_tsp, mapids%id_numlimwavforce, UNC_LOC_S, numlimdtdbl, jabndnd=jabndnd_)
          deallocate (numlimdtdbl)
       end if
 

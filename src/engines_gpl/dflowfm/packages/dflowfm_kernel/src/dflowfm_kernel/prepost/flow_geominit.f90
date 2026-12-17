@@ -108,6 +108,7 @@ contains
       use m_flowtimes, only: ti_waq
       use gridoperations
       use m_flow, only: numlimdt, numlimdt_baorg
+      use m_flow_limiters, only: alloc_flow_limiters
       use m_oned_functions
       use unstruc_channel_flow, only: network
       use m_sediment, only: stm_included
@@ -1159,6 +1160,7 @@ contains
       allocate (numlimdt(ndx), stat=ierr)
       numlimdt = 0
       call aerr('numlimdt(ndx)', ierr, ndx)
+      call alloc_flow_limiters(ndx)
       if (numlimdt_baorg > 0) then ! if prev_numlimdt(k) > numlimdt_baorg then ba(k) = baorg(k) in cutcell
          call reanumlimdt()
       end if

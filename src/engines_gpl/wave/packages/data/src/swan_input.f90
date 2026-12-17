@@ -290,6 +290,7 @@ module swan_input
       real :: deltcom ! Not used: COM write interval
       real :: inthotf
       real :: depmin
+      real :: froudmax = -1.0 ! SWAN froudmax: maximum Froude number of the currents used by SWAN; <= 0: not written, SWAN default (0.8)
       real :: diffr_coeff
       integer :: num_type !> Either NUM_ACCUR or NUM_STOPC
       real :: tolerance_relative !> Relative tolerance used with both "num stopc" and "num accur"
@@ -1460,6 +1461,7 @@ contains
       !
       call prop_get(mdw_ptr, 'Numerics', 'PercWet', sr%percwet)
       call prop_get(mdw_ptr, 'Numerics', 'MaxIter', sr%itermx)
+      call prop_get(mdw_ptr, 'Numerics', 'FroudeMax', sr%froudmax)
       call prop_get(mdw_ptr, 'Numerics', 'AlfaUnderRelax', sr%alfa)
       !
       ! General output options
@@ -3029,6 +3031,9 @@ contains
          line(7:11) = 'NAUT '
       else
          line(7:11) = 'CART '
+      end if
+      if (sr%froudmax > 0.0) then
+         write (line(12:32), '(a,f8.4)') ' FROUDMAX = ', sr%froudmax
       end if
       write (luninp, '(1X,A)') line
 !-----------------------------------------------------------------------

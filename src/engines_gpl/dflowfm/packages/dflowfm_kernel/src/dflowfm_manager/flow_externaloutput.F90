@@ -78,6 +78,7 @@ contains
       use m_wrihistek
       use m_unc_write_his, only: unc_write_his
       use m_print_timings, only: print_timings
+      use m_flow_limiters, only: report_flow_limiters
 
 #ifdef _OPENMP
       use omp_lib
@@ -96,6 +97,8 @@ contains
             if (out_variable_set_his%count > 0) then
                call finalize_average(out_variable_set_his%statout)
             end if
+
+            call report_flow_limiters() ! all ranks: diagnostics summary + domain totals for the his file
 
             if (jampi == 0 .or. (jampi == 1 .and. my_rank == 0)) then
                call unc_write_his(tim) ! wrihis

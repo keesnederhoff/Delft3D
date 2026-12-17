@@ -482,6 +482,7 @@ contains
       use m_flowparameters
       use m_dambreak_breach, only: set_dambreak_widening_method
       use m_waves, only: rouwav, gammax, hminlw, jauorb
+      use m_flow_limiters, only: default_flow_limiters, froudemax, froudemaxhmin, waveforcetmin, waveforcemax, WAVEFORCE_TMIN_LEGACY
       use m_wind, only: wind_drag_type, cdb, wdb, jaheat_eachstep, relativewind, jawindhuorzwsbased, jawindpartialdry, rhoair, pavini, pavbnd, &
                         jastresstowind, update_wind_stress_each_time_step, ja_computed_airdensity, jarain, jaqin, jaqext, jaevap, jawind, &
                         wdb, jaevap, jawind, CD_TYPE_CONST, CD_TYPE_SMITHBANKE_2PT, CD_TYPE_SMITHBANKE_3PT, &
@@ -1196,6 +1197,15 @@ contains
       call prop_get(md_ptr, 'numerics', 'Maxwaterleveldiff', s01_max_err)
       call prop_get(md_ptr, 'numerics', 'Maxvelocitydiff', u01_max_err)
       call prop_get(md_ptr, 'numerics', 'Maxvelocity', umag_max_err)
+      call default_flow_limiters()
+      call prop_get(md_ptr, 'numerics', 'FroudeMax', froudemax) ! Froude velocity limiter (implicit damping); <= 0: off
+      call prop_get(md_ptr, 'numerics', 'FroudeMaxHmin', froudemaxhmin) ! minimum depth for the celerity in the Froude limiter
+      if (froudemax < 0.0_dp) then
+         froudemax = 0.0_dp
+      end if
+      if (froudemaxhmin < 0.0_dp) then
+         froudemaxhmin = 0.0_dp
+      end if
       call prop_get(md_ptr, 'numerics', 'Waterlevelwarn', s1_max_warn)
       call prop_get(md_ptr, 'numerics', 'Velocitywarn', u1abs_max_warn)
       call prop_get(md_ptr, 'numerics', 'Velmagnwarn', umag_max_warn)
@@ -1765,6 +1775,15 @@ contains
       end if
       call prop_get(md_ptr, 'waves', 'Gammax', gammax)
       call prop_get(md_ptr, 'waves', 'hminlw', hminlw)
+      call prop_get(md_ptr, 'waves', 'WaveForceTmin', waveforcetmin) ! minimum wave period in the wave force cap (legacy: 0.1 s)
+      call prop_get(md_ptr, 'waves', 'WaveForceMax', waveforcemax) ! absolute ceiling of the wave force cap [N/m2]; <= 0: none
+      if (waveforcetmin < WAVEFORCE_TMIN_LEGACY) then
+         call mess(LEVEL_WARN, 'unstruc_model::readMDUFile: WaveForceTmin < 0.1, reset to 0.1 s.')
+         waveforcetmin = WAVEFORCE_TMIN_LEGACY
+      end if
+      if (waveforcemax < 0.0_dp) then
+         waveforcemax = 0.0_dp
+      end if
       call prop_get(md_ptr, 'waves', 'uorbfac', jauorb) ! 0=delft3d4, sqrt(pi)/2 included in uorb calculation; >0: FM, factor not included; default: 0
       ! backward compatibility for hk in compute_wave_shear_velocity:
       if (jawave > NO_WAVES .and. (jawave < WAVE_SWAN_ONLINE .or. flow_without_waves)) then
@@ -2745,7 +2764,8 @@ contains
 
 !> Write a model definition to a file pointer
    subroutine writeMDUFilepointer(mout, writeall, istat)
-      use m_flow ! ,                !  only : kmx, layertype, mxlayz, z_layer_growth_factor, numtopsig, &
+      use m_flow_limiters, only: froudemax, froudemaxhmin, waveforcetmin, waveforcemax, wavforce_cap_is_modified
+      use m_flow !,                !  only : kmx, layertype, mxlayz, z_layer_growth_factor, numtopsig, &
       !         Iturbulencemodel, spirbeta, dztopuniabovez, dztop, jahazlayer, Floorlevtoplay ,  &
       !         fixedweirtopwidth, fixedweirtopfrictcoef, fixedweirtalud, ifxedweirfrictscheme,         &
       !         Tsigma, jarhoxu, stretch_type, STRETCH_USER, STRETCH_EXPONENT, laycof
@@ -3350,6 +3370,11 @@ contains
          call prop_set(prop_ptr, 'numerics', 'Maxvelocity', umag_max_err, 'upper bound (in m/s) on velocity (<= 0: no bounds). Run will abort when violated.')
       end if
 
+      if (writeall .or. (froudemax > 0.0_dp)) then
+         call prop_set(prop_ptr, 'numerics', 'froudeMax', froudemax, 'Maximum Froude number of the flow velocity, imposed by implicit damping (<= 0: no limiter).')
+         call prop_set(prop_ptr, 'numerics', 'froudeMaxHmin', froudemaxhmin, 'Minimum depth (m) used for the celerity in the Froude limiter.')
+      end if
+
       if (writeall .or. (s1_max_warn > 0.0_dp)) then
          call prop_set(prop_ptr, 'numerics', 'Waterlevelwarn', s1_max_warn, 'warning level (in m) on water level (<= 0: no check).')
       end if
@@ -3799,6 +3824,10 @@ contains
          call prop_set(prop_ptr, 'waves', 'streamLyrFac', strlyrfac, 'factor for adjusting streaming layer thickness in momentum equation.')
 
          call prop_set(prop_ptr, 'waves', 'hMinLw', hminlw, 'Cut-off depth for application of wave forces in momentum balance')
+         if (writeall .or. wavforce_cap_is_modified()) then
+            call prop_set(prop_ptr, 'waves', 'waveForceTmin', waveforcetmin, 'Minimum wave period (s) in the gammax-based wave force cap (legacy: 0.1).')
+            call prop_set(prop_ptr, 'waves', 'waveForceMax', waveforcemax, 'Absolute ceiling (N/m2) of the wave force cap (<= 0: none).')
+         end if
          if (writeall .or. hwavuni /= 0.0_dp) then
             call prop_set(prop_ptr, 'waves', 'hWavUni', hwavuni, 'root mean square wave height (m)')
             call prop_set(prop_ptr, 'waves', 'tWavUni', twavuni, 'root mean square wave period (s)')

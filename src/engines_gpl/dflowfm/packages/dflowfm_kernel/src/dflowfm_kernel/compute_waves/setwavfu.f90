@@ -45,7 +45,7 @@ contains
       use precision, only: dp
       use m_flowparameters, only: jawaveforces, wave_forces_off, jawave, wave_swan_online, wave_nc_offline, wave_surfbeat, &
                       epshu, waveforcing
-      use m_flowgeom, only: lnx, lnx1d, ln, acl, csu, snu
+      use m_flowgeom, only: lnx, lnx1d, ln, acl, csu, snu, xu, yu
       use m_waves, only: m_waves_hminlw => hminlw, gammax, facmax, sxwav, sywav, sbxwav, sbywav, twav, &
              offline_wave_input_requirements, fforc
       use m_waveconst, only: wave_input_is_required, WAVE_INPUT_PERIOD, WAVEFORCING_RADIATION_STRESS
@@ -53,6 +53,8 @@ contains
       use m_get_Lbot_Ltop, only: getlbotltop
       use m_flow, only: hu, huvli, wavfu, wavfv, rhomean, kmx
       use m_physcoef, only: sag
+      use m_partitioninfo, only: jampi, idomain, my_rank
+      use m_flow_limiters, only: waveforcetmin, waveforcemax, numlimwavforce, register_wavforce_hit
 
       implicit none
 
@@ -62,6 +64,7 @@ contains
       real(kind=dp) :: wavfv_loc, wavfbv_loc, wavfmag, force_scale, dztop
       real(kind=dp) :: fmax, ac1, ac2, hminlwi, rhoL, hminlw, gammaloc
       logical :: limit_wave_forces
+      logical :: count_hits !< book the links where the cap is active (only when the cap keywords are used)
 
       integer :: k1, k2
 
@@ -87,6 +90,7 @@ contains
       facmax = 0.25_dp * sag * rhomean * gammaloc**2
       limit_wave_forces = jawave /= WAVE_NC_OFFLINE .or. waveforcing /= WAVEFORCING_RADIATION_STRESS .or. &
                  wave_input_is_required(offline_wave_input_requirements, WAVE_INPUT_PERIOD)
+      count_hits = allocated(numlimwavforce)
 
       wavfu = 0.0_dp
       wavfv = 0.0_dp
@@ -125,6 +129,9 @@ contains
             ! Limit the magnitude of the combined force vector.
             wavfmag = hypot(wavfu_loc, wavfv_loc)
             if (wavfmag > fmax) then
+               if (count_hits) then
+                  call book_hit(L, wavfmag / max(fmax, tiny(fmax)))
+               end if
                wavfu_loc = wavfu_loc * fmax / wavfmag
                wavfv_loc = wavfv_loc * fmax / wavfmag
             end if
@@ -180,6 +187,9 @@ contains
             force_scale = 1.0_dp
             if (wavfmag > fmax) then
                force_scale = fmax / wavfmag
+               if (count_hits) then
+                  call book_hit(LL, wavfmag / max(fmax, tiny(fmax)))
+               end if
             end if
 
             ! Apply the same scale to both contributions so their relative
@@ -216,11 +226,26 @@ contains
          real(kind=dp), intent(in) :: period
 
          if (limit_wave_forces) then
-            maximum_force = facmax * depth**1.5_dp / max(0.1_dp, period)
+            maximum_force = facmax * depth**1.5_dp / max(waveforcetmin, period)
          else
             maximum_force = huge(1.0_dp)
          end if
+         if (waveforcemax > 0.0_dp) then
+            maximum_force = min(maximum_force, waveforcemax)
+         end if
       end function get_maximum_wave_force
+
+      !> Book a link on which the wave force exceeded the cap (per-cell counters and domain total).
+      subroutine book_hit(link, force_ratio)
+         integer, intent(in) :: link !< 2D flow link
+         real(kind=dp), intent(in) :: force_ratio !< uncapped force / cap
+
+         if (jampi == 1) then
+            call register_wavforce_hit(ln(1, link), ln(2, link), idomain(ln(1, link)) == my_rank, force_ratio, xu(link), yu(link))
+         else
+            call register_wavforce_hit(ln(1, link), ln(2, link), .true., force_ratio, xu(link), yu(link))
+         end if
+      end subroutine book_hit
 
    end subroutine setwavfu
 

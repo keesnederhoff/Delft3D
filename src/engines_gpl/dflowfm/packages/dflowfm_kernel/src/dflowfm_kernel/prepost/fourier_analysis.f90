@@ -554,7 +554,7 @@ contains
          if (jawave == NO_WAVES .or. flow_without_waves) then
             ! Exception: no waves; stop instead of silently switching off all Fourier output
             write (msgbuf, '(3a,i0,3a)') 'in file ', trim(filfou), ' line ', linenumber, &
-                  & ': wave quantity ''', trim(founam(ifou)), ''' requested, but the model has no waves (jawave = 0).'
+                  & ': wave quantity ''', trim(founam(ifou)), ''' requested, but the model has no waves (waveModelNr = 0 or flowWithoutWaves = 1).'
             call mess(LEVEL_FATAL, trim(msgbuf))
             goto 6666
          end if
@@ -766,6 +766,16 @@ contains
                   end if
                case ('avg')
                   foutyp_new = 'a'
+               end select
+               ! the second quantity of a combined max/min needs the same check as the main one
+               select case (gdfourier%founamc(ifou))
+               case ('hw', 'tw', 'dw')
+                  if (jawave == NO_WAVES .or. flow_without_waves) then
+                     write (msgbuf, '(3a,i0,3a)') 'in file ', trim(filfou), ' line ', linenumber, &
+                           & ': wave quantity ''', trim(gdfourier%founamc(ifou)), ''' requested, but the model has no waves (waveModelNr = 0 or flowWithoutWaves = 1).'
+                     call mess(LEVEL_FATAL, trim(msgbuf))
+                     goto 6666
+                  end if
                end select
             end if
 

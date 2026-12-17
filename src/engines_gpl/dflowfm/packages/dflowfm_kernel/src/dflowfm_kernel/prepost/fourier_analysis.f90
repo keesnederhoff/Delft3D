@@ -64,6 +64,8 @@ module m_fourier_analysis
       integer :: iblfb !< Number of freeboard quantities in Fourier config
       integer :: iblwdog !< Number of water depth on ground quantities in Fourier config
       integer :: iblvog !< Number of volume on ground quantities in Fourier config
+      integer :: iblhw !< Number of significant wave height quantities in Fourier config
+      integer :: ibldw !< Number of wave direction quantities in Fourier config
       !
       ! pointers
       !
@@ -110,6 +112,8 @@ module m_fourier_analysis
    integer, allocatable, target :: initial_wet_mask(:) !< [-] copy of the initial dry/wet flag (kfs)
    real(kind=fp), allocatable, target :: sul(:) !< [m] water level on flow links
    real(kind=fp), allocatable, target :: eh(:) !< [m] energy height (m) at end of time step
+   real(kind=fp), allocatable, target :: fou_hsig(:) !< [m] significant wave height sqrt(2)*hwav, refreshed every Fourier update {"location": "face", "shape": ["ndx"]}
+   real(kind=fp), allocatable, target :: fou_dirnaut(:) !< [degree] nautical wave from-direction modulo(270-phiwav, 360), refreshed every Fourier update {"location": "face", "shape": ["ndx"]}
 
    integer :: nofou !< Number of fourier components to be analyzed
    type(t_unc_mapids) :: fileids !< Set of file and variable ids for this file.
@@ -189,6 +193,8 @@ contains
       gdfourier%iblwdog = 0
       gdfourier%iblvog = 0
       gdfourier%iblsul = 0
+      gdfourier%iblhw = 0
+      gdfourier%ibldw = 0
       do ivar = 1, nofou
          !
          names(1) = gdfourier%founam(ivar)
@@ -212,6 +218,10 @@ contains
                gdfourier%iblwdog = gdfourier%iblwdog + 1
             case ('vog')
                gdfourier%iblvog = gdfourier%iblvog + 1
+            case ('hw')
+               gdfourier%iblhw = gdfourier%iblhw + 1
+            case ('dw')
+               gdfourier%ibldw = gdfourier%ibldw + 1
             end select
          end do
       end do
@@ -339,6 +349,9 @@ contains
       use m_mathconstants
       use string_module
       use m_flowtimes, only: Tudunitstr
+      use m_flowparameters, only: jawave, flow_without_waves
+      use m_waveconst, only: NO_WAVES
+      use MessageHandling, only: mess, LEVEL_FATAL
       implicit none
       !
       ! Global variables
@@ -537,6 +550,15 @@ contains
       case ('sul')
          founam(ifou) = 'sul'
          fouref(ifou, 1) = fouid
+      case ('hw', 'tw', 'dw') ! wave height, period, direction (scalar, faces)
+         if (jawave == NO_WAVES .or. flow_without_waves) then
+            ! Exception: no waves; stop instead of silently switching off all Fourier output
+            write (msgbuf, '(3a,i0,3a)') 'in file ', trim(filfou), ' line ', linenumber, &
+                  & ': wave quantity ''', trim(founam(ifou)), ''' requested, but the model has no waves (jawave = 0).'
+            call mess(LEVEL_FATAL, trim(msgbuf))
+            goto 6666
+         end if
+         fouref(ifou, 1) = fouid
       case default ! constituent, anything else
          if (.not. ReadConstituentNumber(founam(ifou), fconno(ifou))) then
             msgbuf = 'Unable to initialize fourier analysis for '''//trim(founam(ifou))//'''.'
@@ -617,7 +639,10 @@ contains
           founam(ifou) /= 'ws' .and. &
           founam(ifou) /= 'fb' .and. &
           founam(ifou) /= 'wdog' .and. &
-          founam(ifou) /= 'vog') then
+          founam(ifou) /= 'vog' .and. &
+          founam(ifou) /= 'hw' .and. &
+          founam(ifou) /= 'tw' .and. &
+          founam(ifou) /= 'dw') then
          !
          read (columns(7), *, iostat=iostat) flayno
          if (iostat /= 0) then
@@ -1054,6 +1079,8 @@ contains
          nmaxus = ndkx
       case ('fb', 'wdog', 'vog')
          nmaxus = ndxi - ndx2d
+      case ('hw', 'tw', 'dw')
+         nmaxus = ndx
       case default
          nmaxus = max(ndkx, lnkx)
       end select
@@ -1086,6 +1113,12 @@ contains
          end if
       case ('q1')
          fouvarunit = 'm3 s-1'
+      case ('hw')
+         fouvarunit = 'm'
+      case ('tw')
+         fouvarunit = 's'
+      case ('dw')
+         fouvarunit = 'degree'
       case default
          fouvarunit = ' '
       end select
@@ -1117,6 +1150,10 @@ contains
          foustdname = 'waterdepth_on_ground'
       case ('vog')
          foustdname = 'volume_on_ground'
+      case ('hw')
+         foustdname = 'sea_surface_wave_significant_height'
+      case ('dw')
+         foustdname = 'sea_surface_wave_from_direction'
       case default
          foustdname = ' '
       end select
@@ -1479,7 +1516,7 @@ contains
          !
       else
          select case (columns(1))
-         case ('ws', 'ct', 'ux', 'uy', 'uxa', 'uya', 'uc', 'cs', 'bs', 'fb', 'wdog', 'vog', 'q1', 'sul', 'wd', 'eh')
+         case ('ws', 'ct', 'ux', 'uy', 'uxa', 'uya', 'uc', 'cs', 'bs', 'fb', 'wdog', 'vog', 'q1', 'sul', 'wd', 'eh', 'hw', 'tw', 'dw')
             nofou = nofou + 1
             nofouvar = nofouvar + nofouvarstep
          case default
@@ -1527,6 +1564,7 @@ contains
       use m_flowgeom, only: bl, lnx, bl_min
       use m_flow
       use m_wind, only: wx, wy
+      use m_waves, only: hwav, twav, phiwav
       implicit none
 
       real(kind=fp), intent(in) :: time0 !< Current time [seconds]
@@ -1570,6 +1608,10 @@ contains
                wmag(n) = hypot(wx(n), wy(n))
             end do
          end if
+      end if
+
+      if (gdfourier%iblhw > 0 .or. gdfourier%ibldw > 0) then
+         call update_fourier_wave_fields()
       end if
 
       if (nofou > 0) then
@@ -1670,11 +1712,42 @@ contains
             fieldptr => q1
          case ('sul')
             fieldptr => sul
+         case ('hw')
+            fieldptr => fou_hsig ! significant wave height
+         case ('tw')
+            fieldptr => twav ! wave period, as received from the wave model
+         case ('dw')
+            fieldptr => fou_dirnaut ! nautical wave from-direction
          case default
             fieldptr => null() ! Unknown FourierVariable exception
          end select
 
       end subroutine find_field_pointer
+
+      !> refresh the derived wave fields used by the Fourier quantities 'hw' and 'dw',
+      !! with the same conversions as the his output (fill_valobs): Hs = sqrt(2)*Hrms, nautical from-direction
+      subroutine update_fourier_wave_fields()
+         use m_flowgeom, only: ndx
+
+         integer :: k
+
+         if (gdfourier%iblhw > 0) then
+            if (.not. allocated(fou_hsig)) then
+               call realloc(fou_hsig, ndx, keepExisting=.false., fill=0.0_fp)
+            end if
+            do k = 1, ndx
+               fou_hsig(k) = hwav(k) * sqrt(2.0_fp)
+            end do
+         end if
+         if (gdfourier%ibldw > 0) then
+            if (.not. allocated(fou_dirnaut)) then
+               call realloc(fou_dirnaut, ndx, keepExisting=.false., fill=0.0_fp)
+            end if
+            do k = 1, ndx
+               fou_dirnaut(k) = modulo(270.0_fp - phiwav(k), 360.0_fp) ! Direction from
+            end do
+         end if
+      end subroutine update_fourier_wave_fields
 
    end subroutine postpr_fourier
 
@@ -1843,6 +1916,15 @@ contains
          case ('sul')
             unc_loc = UNC_LOC_U
             namfun = 'water level at flow link'
+         case ('hw')
+            unc_loc = UNC_LOC_S
+            namfun = 'significant wave height (sqrt(2)*Hrms, after depth limitation)'
+         case ('tw')
+            unc_loc = UNC_LOC_S
+            namfun = 'wave period (as received from the wave model; D-Waves COM tp = Tm01 x JONSWAP factor)'
+         case ('dw')
+            unc_loc = UNC_LOC_S
+            namfun = 'wave direction (nautical, coming from)'
          end select
 
          is_min_max_avg = .true.

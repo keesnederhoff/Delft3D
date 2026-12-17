@@ -36,7 +36,7 @@
 module m_flow_limiters
    use precision, only: dp
 
-   implicit none
+   implicit none(type, external)
 
    private
 
@@ -54,8 +54,8 @@ module m_flow_limiters
    real(kind=dp), public :: waveforcemax = 0.0_dp !< [N/m2] absolute ceiling of the wave force cap (<= 0: none)
 
    ! cumulative per-cell counters, written to the map file
-   integer, allocatable, public :: numlimfroude(:) !< nr of (link, timestep) events on links of this cell with the Froude limiter active
-   integer, allocatable, public :: numlimwavforce(:) !< nr of (link, timestep) events on links of this cell with the wave force capped
+   integer, dimension(:), allocatable, public :: numlimfroude !< nr of (link, timestep) events on links of this cell with the Froude limiter active
+   integer, dimension(:), allocatable, public :: numlimwavforce !< nr of (link, timestep) events on links of this cell with the wave force capped
 
    ! domain totals over the last history interval, written to the his file (valid on all ranks after report_flow_limiters)
    real(kind=dp), public :: froude_hits_his = 0.0_dp
@@ -92,22 +92,29 @@ contains
          deallocate (numlimwavforce)
       end if
       if (froudemax > 0.0_dp) then
-         allocate (numlimfroude(ndx)); numlimfroude = 0
+         allocate (numlimfroude(ndx))
+         numlimfroude = 0
       end if
       if (wavforce_cap_is_modified()) then
-         allocate (numlimwavforce(ndx)); numlimwavforce = 0
+         allocate (numlimwavforce(ndx))
+         numlimwavforce = 0
       end if
-      froude_hits = 0.0_dp; froude_worst = 0.0_dp
-      wavforce_hits = 0.0_dp; wavforce_worst = 0.0_dp
-      froude_hits_his = 0.0_dp; wavforce_hits_his = 0.0_dp
+      froude_hits = 0.0_dp
+      froude_worst = 0.0_dp
+      wavforce_hits = 0.0_dp
+      wavforce_worst = 0.0_dp
+      froude_hits_his = 0.0_dp
+      wavforce_hits_his = 0.0_dp
    end subroutine alloc_flow_limiters
 
 !> Book one flow link on which the Froude limiter was active in this timestep.
    subroutine register_froude_hit(k1, k2, owned, ratio, x, y)
-      integer, intent(in) :: k1, k2 !< flow nodes of the link
+      integer, intent(in) :: k1 !< first flow node of the link
+      integer, intent(in) :: k2 !< second flow node of the link
       logical, intent(in) :: owned !< link belongs to this partition (counts for the domain total)
       real(kind=dp), intent(in) :: ratio !< speed / maximum speed (> 1)
-      real(kind=dp), intent(in) :: x, y !< link coordinates
+      real(kind=dp), intent(in) :: x !< x-coordinate of the link
+      real(kind=dp), intent(in) :: y !< y-coordinate of the link
 
       numlimfroude(k1) = numlimfroude(k1) + 1
       numlimfroude(k2) = numlimfroude(k2) + 1
@@ -115,16 +122,20 @@ contains
          froude_hits = froude_hits + 1.0_dp
       end if
       if (ratio > froude_worst) then
-         froude_worst = ratio; froude_worst_x = x; froude_worst_y = y
+         froude_worst = ratio
+         froude_worst_x = x
+         froude_worst_y = y
       end if
    end subroutine register_froude_hit
 
 !> Book one flow link on which the wave force was capped in this call of setwavfu.
    subroutine register_wavforce_hit(k1, k2, owned, ratio, x, y)
-      integer, intent(in) :: k1, k2 !< flow nodes of the link
+      integer, intent(in) :: k1 !< first flow node of the link
+      integer, intent(in) :: k2 !< second flow node of the link
       logical, intent(in) :: owned !< link belongs to this partition (counts for the domain total)
       real(kind=dp), intent(in) :: ratio !< uncapped force / cap (> 1)
-      real(kind=dp), intent(in) :: x, y !< link coordinates
+      real(kind=dp), intent(in) :: x !< x-coordinate of the link
+      real(kind=dp), intent(in) :: y !< y-coordinate of the link
 
       if (.not. allocated(numlimwavforce)) then
          return
@@ -135,7 +146,9 @@ contains
          wavforce_hits = wavforce_hits + 1.0_dp
       end if
       if (ratio > wavforce_worst) then
-         wavforce_worst = ratio; wavforce_worst_x = x; wavforce_worst_y = y
+         wavforce_worst = ratio
+         wavforce_worst_x = x
+         wavforce_worst_y = y
       end if
    end subroutine register_wavforce_hit
 
@@ -144,9 +157,10 @@ contains
 !! Must be called on ALL ranks, just before the his file is written.
    subroutine report_flow_limiters()
       use m_partitioninfo, only: jampi, reduce_double_sum
-      use MessageHandling, only: mess, LEVEL_WARN, msgbuf, warn_flush
+      use MessageHandling, only: msgbuf, warn_flush
 
-      real(kind=dp) :: local(2), global(2)
+      real(kind=dp), dimension(2) :: local
+      real(kind=dp), dimension(2) :: global
 
       if (.not. allocated(numlimfroude) .and. .not. allocated(numlimwavforce)) then
          return
@@ -174,8 +188,10 @@ contains
       froude_hits_his = global(1)
       wavforce_hits_his = global(2)
 
-      froude_hits = 0.0_dp; froude_worst = 0.0_dp
-      wavforce_hits = 0.0_dp; wavforce_worst = 0.0_dp
+      froude_hits = 0.0_dp
+      froude_worst = 0.0_dp
+      wavforce_hits = 0.0_dp
+      wavforce_worst = 0.0_dp
    end subroutine report_flow_limiters
 
 end module m_flow_limiters
